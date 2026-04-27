@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spine 3D — Injury Visualization</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0d14; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+  #canvas-container { width: 100vw; height: 100vh; }
+  #canvas-container canvas { cursor: grab; touch-action: none; }
+  #canvas-container canvas:active { cursor: grabbing; }
+
+  #legend {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    background: rgba(10,13,20,0.85);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 18px 22px;
+    color: #ccc;
+    font-size: 13px;
+    min-width: 230px;
+    backdrop-filter: blur(8px);
+  }
+  #legend h2 {
+    font-size: 15px;
+    color: #fff;
+    margin-bottom: 14px;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    padding-bottom: 8px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+  }
+  .dot {
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot.normal    { background: #8ab4f8; }
+  .dot.injured   { background: #ff4d4d; box-shadow: 0 0 6px #ff4d4d; }
+  .dot.disc      { background: #f5c842; box-shadow: 0 0 6px #f5c842; }
+  .dot.nerve     { background: #a259ff; box-shadow: 0 0 6px #a259ff; }
+  .dot.thoracic  { background: #ff884d; box-shadow: 0 0 6px #ff884d; }
+
+  #controls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10,13,20,0.85);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 12px 24px;
+    color: #888;
+    font-size: 12px;
+    text-align: center;
+    backdrop-filter: blur(8px);
+  }
+
+  #info-panel {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: rgba(10,13,20,0.9);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px;
+    padding: 18px 22px;
+    color: #ccc;
+    font-size: 13px;
+    max-width: 240px;
+    backdrop-filter: blur(8px);
+    line-height: 1.6;
+  }
+  #info-panel h2 {
+    font-size: 15px;
+    color: #fff;
+    margin-bottom: 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    padding-bottom: 8px;
+  }
+  .injury-section {
+    margin-bottom: 10px;
+  }
+  .injury-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    margin-bottom: 2px;
+  }
+  .injury-label.red   { color: #ff4d4d; }
+  .injury-label.orange{ color: #ff884d; }
+  .injury-label.purple{ color: #a259ff; }
+  .injury-desc { font-size: 11px; color: #888; }
+
+  #tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: rgba(20,24,36,0.95);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 8px;
+    padding: 8px 14px;
+    color: #fff;
+    font-size: 13px;
+    z-index: 20;
+    display: none;
+    max-width: 280px;
+  }
+
+  #toolbar {
+    position: fixed;
+    bottom: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 96vw;
+    z-index: 15;
+  }
+  .tb-btn, .tb-toggle {
+    background: rgba(10,13,20,0.9);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #ddd;
+    font-size: 12px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: inherit;
+    backdrop-filter: blur(8px);
+  }
+  .tb-btn:hover, .tb-toggle:hover { background: rgba(30,40,60,0.95); color: #fff; }
+  .tb-btn:active { transform: scale(0.98); }
+  .tb-toggle input { margin-right: 6px; vertical-align: middle; }
+  .tb-toggle:has(input:checked) { border-color: rgba(138,180,248,0.5); }
+
+  #info-panel { max-width: 300px; max-height: calc(100vh - 40px); overflow-y: auto; }
+  #info-panel kbd {
+    display: inline-block;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 10px;
+    font-family: ui-monospace, monospace;
+  }
+  .info-block {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+  }
+  .info-block h3 { font-size: 12px; color: #8ab4f8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.6px; }
+  .info-block p, .info-block li { font-size: 12px; color: #9aa0aa; line-height: 1.5; }
+  .info-block ul { margin: 0; padding-left: 18px; }
+  .selected-pill {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 4px 10px;
+    background: rgba(255,60,60,0.15);
+    border: 1px solid rgba(255,80,80,0.35);
+    border-radius: 6px;
+    font-size: 12px;
+    color: #ffb0b0;
+  }
+  .legend-item { cursor: pointer; border-radius: 6px; padding: 4px 6px; margin: -4px -6px 5px; transition: background 0.15s; }
+  .legend-item:hover { background: rgba(255,255,255,0.06); }
+  .legend-item.faded { opacity: 0.35; }
+  .legend-hint { font-size: 10px; color: #666; margin-top: 10px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div id="canvas-container"></div>
+
+<div id="legend">
+  <h2>Spine Legend</h2>
+  <div class="legend-item" data-focus="cervical"><div class="dot normal"></div> Cervical / normal vertebrae</div>
+  <div class="legend-item" data-focus="thoracic"><div class="dot thoracic"></div> Thoracic T11–T12 (injured disc)</div>
+  <div class="legend-item" data-focus="lumbar"><div class="dot injured"></div> Lumbar L1–L5 (injured)</div>
+  <div class="legend-item" data-focus="disc"><div class="dot disc"></div> Intervertebral disc (L3–L4 focus)</div>
+  <div class="legend-item" data-focus="nerve"><div class="dot nerve"></div> Sciatic nerve (S1)</div>
+  <p class="legend-hint">Click a row to read what it is. Click the 3D model to pin details in the right panel.</p>
+</div>
+
+<div id="info-panel">
+  <h2>Clinical snapshot</h2>
+  <p style="font-size:11px;color:#777;margin-bottom:10px;">Educational only — not a diagnosis. Your clinician’s opinion applies.</p>
+  <div id="selection-display" class="selected-pill" style="display:none;">Selected: <span id="selection-label">—</span></div>
+  <div class="injury-section">
+    <div class="injury-label orange">Thoracic T11–T12</div>
+    <div class="injury-desc">Disc herniation / compression in lower thoracic region</div>
+  </div>
+  <div class="injury-section">
+    <div class="injury-label red">Lumbar L1–L5</div>
+    <div class="injury-desc">Multi-level lumbar involvement; primary focus at L3–L4</div>
+  </div>
+  <div class="injury-section">
+    <div class="injury-label red">L3–L4 (primary)</div>
+    <div class="injury-desc">Disc injury / nerve root compression at this level</div>
+  </div>
+  <div class="injury-section">
+    <div class="injury-label purple">Sciatica (S1)</div>
+    <div class="injury-desc">Sciatic nerve irritation radiating from lumbar spine</div>
+  </div>
+
+  <div class="info-block" id="focus-explain" style="display:none;">
+    <h3 id="focus-title">—</h3>
+    <p id="focus-text"></p>
+  </div>
+
+  <div class="info-block">
+    <h3>What you can do here</h3>
+    <ul>
+      <li>Left-drag to orbit, right-drag to pan the view, scroll to zoom; use presets to reset angle.</li>
+      <li>Toggle layers to reduce clutter and focus on nerves or pelvis.</li>
+      <li>Click a vertebra, disc, or nerve to see notes below.</li>
+    </ul>
+  </div>
+
+  <div class="info-block" id="detail-block" style="display:none;">
+    <h3>Segment details</h3>
+    <p id="detail-text"></p>
+  </div>
+</div>
+
+<div id="toolbar" aria-label="View and layer controls">
+  <label class="tb-toggle"><input type="checkbox" id="opt-autospin" checked> Auto-rotate</label>
+  <label class="tb-toggle"><input type="checkbox" id="opt-nerve" checked> Sciatic nerves</label>
+  <label class="tb-toggle"><input type="checkbox" id="opt-pelvis" checked> Pelvis &amp; hips</label>
+  <button type="button" class="tb-btn" id="btn-view-front">Front</button>
+  <button type="button" class="tb-btn" id="btn-view-side">Side</button>
+  <button type="button" class="tb-btn" id="btn-view-34">3/4</button>
+  <button type="button" class="tb-btn" id="btn-reset">Reset view</button>
+</div>
+
+<div id="controls">🖱 Left: rotate &nbsp;|&nbsp; Right: pan &nbsp;|&nbsp; Scroll: zoom &nbsp;|&nbsp; Click: pin &nbsp;|&nbsp; <kbd>R</kbd> reset &nbsp;|&nbsp; <kbd>Space</kbd> spin</div>
+<div id="tooltip"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r134/three.min.js"></script>
+<script>
+// ─── Scene setup ────────────────────────────────────────────────────────────
+const container = document.getElementById('canvas-container');
+const W = container.clientWidth, H = container.clientHeight;
+
+const scene    = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0d14);
+scene.fog = new THREE.Fog(0x0a0d14, 60, 120);
+
+const camera = new THREE.PerspectiveCamera(45, W / H, 0.1, 200);
+camera.position.set(0, 0, 38);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+// ─── Lights ──────────────────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0x334466, 1.2);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(10, 20, 15);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+const rimLight = new THREE.DirectionalLight(0x4488ff, 0.6);
+rimLight.position.set(-10, -5, -10);
+scene.add(rimLight);
+
+const pointLight = new THREE.PointLight(0xff6644, 0.8, 40);
+pointLight.position.set(5, -3, 8);
+scene.add(pointLight);
+
+// ─── Materials ───────────────────────────────────────────────────────────────
+const matNormal = new THREE.MeshPhongMaterial({
+  color: 0x8ab4f8, specular: 0x223366, shininess: 80
+});
+const matThoracic = new THREE.MeshPhongMaterial({
+  color: 0xff884d, specular: 0x662200, shininess: 60, emissive: 0x331100
+});
+const matLumbar = new THREE.MeshPhongMaterial({
+  color: 0xff3333, specular: 0x660000, shininess: 60, emissive: 0x220000
+});
+const matDisc = new THREE.MeshPhongMaterial({
+  color: 0xf5c842, specular: 0x554400, shininess: 40, emissive: 0x221a00, transparent: true, opacity: 0.92
+});
+const matDiscInjured = new THREE.MeshPhongMaterial({
+  color: 0xff2020, specular: 0x660000, shininess: 40, emissive: 0x440000, transparent: true, opacity: 0.95
+});
+const matNerve = new THREE.MeshPhongMaterial({
+  color: 0xa259ff, specular: 0x330066, shininess: 50, emissive: 0x220044
+});
+const matSacrum = new THREE.MeshPhongMaterial({
+  color: 0x6699cc, specular: 0x334466, shininess: 70
+});
+const matPelvis = new THREE.MeshPhongMaterial({
+  color: 0x5577aa, specular: 0x223355, shininess: 60, transparent: true, opacity: 0.85
+});
+
+// ─── Spine definition ────────────────────────────────────────────────────────
+// Each entry: { label, y, type, discBelow }
+// Types: cervical, thoracic-normal, thoracic-injured, lumbar, lumbar-injured, sacrum
+const CERVICAL_COUNT  = 7;
+const THORACIC_COUNT  = 12;
+const LUMBAR_COUNT    = 5;
+
+const TOP_Y   = 16;
+const SPACING = 1.85;
+
+const vertebrae = [];
+
+// Cervical C1–C7
+for (let i = 1; i <= CERVICAL_COUNT; i++) {
+  vertebrae.push({
+    label: `C${i}`,
+    y: TOP_Y - (i - 1) * SPACING * 0.85,
+    type: 'cervical',
+    rx: 0.7, ry: 0.45, rz: 0.7
+  });
+}
+
+// Thoracic T1–T12
+for (let i = 1; i <= THORACIC_COUNT; i++) {
+  const baseY = TOP_Y - (CERVICAL_COUNT - 1) * SPACING * 0.85 - SPACING * 0.9;
+  const injured = (i === 11 || i === 12);
+  vertebrae.push({
+    label: `T${i}`,
+    y: baseY - (i - 1) * SPACING * 0.92,
+    type: injured ? 'thoracic-injured' : 'thoracic-normal',
+    rx: 0.82, ry: 0.55, rz: 0.82
+  });
+}
+
+// Lumbar L1–L5
+for (let i = 1; i <= LUMBAR_COUNT; i++) {
+  const baseY = TOP_Y - (CERVICAL_COUNT - 1) * SPACING * 0.85
+              - SPACING * 0.9
+              - (THORACIC_COUNT - 1) * SPACING * 0.92
+              - SPACING;
+  vertebrae.push({
+    label: `L${i}`,
+    y: baseY - (i - 1) * SPACING,
+    type: 'lumbar-injured',
+    rx: 1.05, ry: 0.68, rz: 1.05
+  });
+}
+
+// Sacrum
+const sacrumY = vertebrae[vertebrae.length - 1].y - SPACING * 1.1;
+vertebrae.push({ label: 'S1', y: sacrumY, type: 'sacrum', rx: 1.3, ry: 0.55, rz: 0.9 });
+
+// ─── Helper: vertebra material ────────────────────────────────────────────────
+function getMat(type) {
+  switch (type) {
+    case 'cervical':          return matNormal;
+    case 'thoracic-normal':   return matNormal;
+    case 'thoracic-injured':  return matThoracic;
+    case 'lumbar-injured':    return matLumbar;
+    case 'sacrum':            return matSacrum;
+    default:                  return matNormal;
+  }
+}
+
+// ─── Build vertebrae meshes ───────────────────────────────────────────────────
+const spineGroup = new THREE.Group();
+const clickables = [];
+const pelvisParts = [];
+
+function focusTagForVertebra(type) {
+  if (type === 'cervical') return 'cervical';
+  if (type === 'thoracic-normal' || type === 'thoracic-injured') return 'thoracic';
+  if (type === 'lumbar-injured') return 'lumbar';
+  if (type === 'sacrum') return 'sacrum';
+  return 'cervical';
+}
+
+vertebrae.forEach(v => {
+  const geo = new THREE.CylinderGeometry(v.rx, v.rx * 1.05, v.ry * 2, 16);
+  const mesh = new THREE.Mesh(geo, getMat(v.type));
+  mesh.position.set(0, v.y, 0);
+  mesh.castShadow = true;
+  mesh.userData = { label: v.label, type: v.type, focus: focusTagForVertebra(v.type) };
+  spineGroup.add(mesh);
+  clickables.push(mesh);
+
+  // Spinous process (fin at back)
+  const spGeo = new THREE.BoxGeometry(0.18, v.ry * 1.6, 0.5);
+  const spMesh = new THREE.Mesh(spGeo, getMat(v.type));
+  spMesh.position.set(0, v.y, -(v.rx + 0.25));
+  spMesh.castShadow = true;
+  spMesh.userData = { label: v.label, type: v.type, focus: focusTagForVertebra(v.type), part: 'process' };
+  clickables.push(spMesh);
+  spineGroup.add(spMesh);
+
+  // Transverse processes (wings)
+  [-1, 1].forEach(side => {
+    const tpGeo = new THREE.CylinderGeometry(0.12, 0.1, v.rx * 0.9, 8);
+    const tp = new THREE.Mesh(tpGeo, getMat(v.type));
+    tp.rotation.z = Math.PI / 2;
+    tp.position.set(side * (v.rx + 0.4), v.y, -0.1);
+    tp.userData = { label: v.label, type: v.type, focus: focusTagForVertebra(v.type), part: 'transverse' };
+    clickables.push(tp);
+    spineGroup.add(tp);
+  });
+});
+
+// ─── Intervertebral discs ────────────────────────────────────────────────────
+for (let i = 0; i < vertebrae.length - 1; i++) {
+  const v0 = vertebrae[i];
+  const v1 = vertebrae[i + 1];
+  const midY  = (v0.y + v1.y) / 2;
+  const discH = Math.abs(v0.y - v1.y) * 0.28;
+  const discR = (v0.rx + v1.rx) / 2 * 0.9;
+
+  const isL34 = (v0.label === 'L3' && v1.label === 'L4');
+  const isLumbar = v0.type === 'lumbar-injured';
+  const isThoInjured = v0.type === 'thoracic-injured' || v1.type === 'thoracic-injured';
+
+  let mat = matDisc;
+  if (isL34) mat = matDiscInjured;
+  else if (isLumbar) mat = new THREE.MeshPhongMaterial({ color: 0xffaa22, emissive: 0x221100, transparent: true, opacity: 0.88 });
+  else if (isThoInjured) mat = new THREE.MeshPhongMaterial({ color: 0xffbb44, emissive: 0x221100, transparent: true, opacity: 0.88 });
+
+  const dGeo = new THREE.CylinderGeometry(discR, discR, discH, 20);
+  const disc = new THREE.Mesh(dGeo, mat);
+  disc.position.set(0, midY, 0);
+  const discType = isL34 ? 'primary-injury' : (isLumbar ? 'lumbar-disc' : 'disc');
+  disc.userData = {
+    label: `Disc ${v0.label}–${v1.label}`,
+    type: discType,
+    focus: 'disc'
+  };
+  spineGroup.add(disc);
+  clickables.push(disc);
+}
+
+// ─── Sciatic nerve ────────────────────────────────────────────────────────────
+function makeTube(points, radius, mat) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const geo   = new THREE.TubeGeometry(curve, 30, radius, 8, false);
+  return new THREE.Mesh(geo, mat);
+}
+
+const sacrumV = vertebrae[vertebrae.length - 1];
+const nerveL = makeTube([
+  new THREE.Vector3(0.3, sacrumV.y - 0.3, 0),
+  new THREE.Vector3(0.8, sacrumV.y - 1.8, 0.3),
+  new THREE.Vector3(1.5, sacrumV.y - 3.5, 0.6),
+  new THREE.Vector3(2.0, sacrumV.y - 6.0, 0.4),
+  new THREE.Vector3(1.8, sacrumV.y - 9.0, 0.1),
+], 0.12, matNerve);
+spineGroup.add(nerveL);
+nerveL.userData = { label: 'Sciatic Nerve (left)', type: 'nerve', focus: 'nerve' };
+clickables.push(nerveL);
+
+const nerveR = makeTube([
+  new THREE.Vector3(-0.3, sacrumV.y - 0.3, 0),
+  new THREE.Vector3(-0.8, sacrumV.y - 1.8, 0.3),
+  new THREE.Vector3(-1.5, sacrumV.y - 3.5, 0.6),
+  new THREE.Vector3(-1.8, sacrumV.y - 6.0, 0.4),
+  new THREE.Vector3(-1.6, sacrumV.y - 9.0, 0.1),
+], 0.12, matNerve);
+spineGroup.add(nerveR);
+nerveR.userData = { label: 'Sciatic Nerve (right)', type: 'nerve', focus: 'nerve' };
+clickables.push(nerveR);
+const nerveMeshes = [nerveL, nerveR];
+
+// ─── Sacrum / Pelvis ─────────────────────────────────────────────────────────
+const sacrumGeo = new THREE.CylinderGeometry(1.4, 1.0, 2.0, 16);
+const sacrumMesh = new THREE.Mesh(sacrumGeo, matSacrum);
+sacrumMesh.position.set(0, sacrumV.y - 0.5, -0.1);
+sacrumMesh.userData = { label: 'Sacrum (S1 block)', type: 'sacrum', focus: 'sacrum' };
+clickables.push(sacrumMesh);
+spineGroup.add(sacrumMesh);
+
+// Pelvis wings (iliac crests) — simplified as arcs
+function makePelvisWing(side) {
+  const pts = [];
+  for (let t = 0; t <= 1; t += 0.04) {
+    const angle = (Math.PI * 0.55) * t - 0.15;
+    pts.push(new THREE.Vector3(
+      side * (1.5 + Math.sin(angle) * 3.2),
+      sacrumV.y - 1.5 - Math.sin(angle * Math.PI) * 1.2,
+      Math.cos(angle) * 0.8 - 0.4
+    ));
+  }
+  return makeTube(pts.map(p => p), 0.22, matPelvis);
+}
+
+const pelvisWingR = makePelvisWing(1);
+const pelvisWingL = makePelvisWing(-1);
+spineGroup.add(pelvisWingR);
+spineGroup.add(pelvisWingL);
+pelvisParts.push(pelvisWingR, pelvisWingL);
+
+// Acetabulum cups (hip sockets)
+[-1, 1].forEach(side => {
+  const geo = new THREE.SphereGeometry(0.75, 14, 14);
+  const m   = new THREE.Mesh(geo, matPelvis);
+  m.position.set(side * 4.5, sacrumV.y - 3.0, 0.3);
+  spineGroup.add(m);
+  pelvisParts.push(m);
+});
+
+// ─── Highlight ring for primary injury L3–L4 ─────────────────────────────────
+const l3 = vertebrae.find(v => v.label === 'L3');
+const l4 = vertebrae.find(v => v.label === 'L4');
+if (l3 && l4) {
+  const ringY = (l3.y + l4.y) / 2;
+  const ringGeo = new THREE.TorusGeometry(1.5, 0.06, 8, 40);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.7 });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.set(0, ringY, 0);
+  ring.rotation.x = Math.PI / 2;
+  spineGroup.add(ring);
+}
+
+// ─── Grid / ground + view root (vertical offset + right-drag pan) ────────────
+const gridHelper = new THREE.GridHelper(30, 20, 0x112244, 0x0e1830);
+gridHelper.position.y = sacrumV.y - 12;
+
+const viewRoot = new THREE.Group();
+const MODEL_Y_LIFT = 4.2;
+viewRoot.add(spineGroup);
+viewRoot.add(gridHelper);
+scene.add(viewRoot);
+
+let panX = 0, panY = 0;
+
+// ─── Raycast, tooltips, selection ─────────────────────────────────────────────
+const raycaster = new THREE.Raycaster();
+const mouse     = new THREE.Vector2();
+const tooltip   = document.getElementById('tooltip');
+const FOCUS_EXPLAIN = {
+  cervical: { title: 'Cervical spine (C1–C7)', text: 'Supports the skull and allows head movement. Nerves here serve arms and hands. In this view these levels are shown as uninjured (blue).' },
+  thoracic: { title: 'Thoracic spine (T1–T12)', text: 'Attached to the rib cage. T11–T12 are near the transition to the lower back, where lever arms and flexion loads are higher—often relevant for disc issues.' },
+  lumbar:   { title: 'Lumbar spine (L1–L5)', text: 'Carries most upper-body weight. The modeled case highlights several lumbar levels; L3–L4 is the primary disc focus. Symptoms may include stiffness or local pain.' },
+  disc:     { title: 'Intervertebral discs', text: 'Act as shock spacers between vertebrae. A stressed disc (warmer / red tint here) is a way to picture irritation or herniation—your imaging report has the final wording.' },
+  nerve:    { title: 'Sciatic nerves', text: 'Large nerves from the lower spine through hips and down each leg. Irritation (often L4–S1 related) can feel like leg pain, tingling, or numbness in a line down the leg.' },
+  sacrum:   { title: 'Sacrum & base', text: 'Triangular bone between lumbar spine and pelvis, transferring load into the hip girdle. S1 is the top segment; sciatic roots exit near here.' }
+};
+
+const typeMap = {
+  cervical: 'Cervical — neck region',
+  'thoracic-normal': 'Thoracic — upper/mid back',
+  'thoracic-injured': 'Thoracic — T11–T12 noted',
+  'lumbar-injured': 'Lumbar — L1–L5 noted',
+  'primary-injury': 'Primary disc — L3–L4 (model focus)',
+  sacrum: 'Sacrum (S1)',
+  nerve: 'Sciatic nerve pathway',
+  disc: 'Intervertebral disc',
+  'lumbar-disc': 'Lumbar disc (injury zone)'
+};
+
+function getDetailText(d) {
+  const key = d.type;
+  if (key === 'primary-injury') {
+    return 'The L3–L4 disc is highlighted as the main mechanical focus in this demo. Nerve root symptoms depend on which root is affected—your clinician maps pain vs. exam findings to levels.';
+  }
+  if (key === 'nerve') {
+    return 'The purple tubes trace the left/right sciatic paths from the sacrum area toward the leg. Nerve “drawing” or shooting pain is common when a lumbar disc or foraminal stenosis irritates a root.';
+  }
+  if (key === 'lumbar-injured' && d.label && /^L[1-5]$/.test(d.label)) {
+    return d.label + ' is part of the lower back column modeled here with injury coloring. Not every painful back has one single level; imaging and symptoms together guide care.';
+  }
+  if (key === 'thoracic-injured' && d.label) {
+    return d.label + ' is in the lower thoracic band where the spine begins to act more like the lumbar in load. Rib attachments change how this region feels compared with pure “low back” pain.';
+  }
+  if (key === 'lumbar-disc') {
+    return (d.label || 'This disc') + ' is in the lower back stack modeled with injury tints. Radicular symptoms follow nerve-root patterns; your care team uses exam + (when appropriate) imaging to localize.';
+  }
+  if (d.label && d.label.startsWith('Disc ')) {
+    if (key === 'primary-injury') return getDetailText({ type: 'primary-injury' });
+    return d.label + ' is the soft cushion between those vertebrae. If highlighted, the model is calling attention to disc-related stress in that segment.';
+  }
+  if (key === 'cervical' && d.label) {
+    return d.label + ' is a neck vertebra. Here it is normal-colored; use rotation to see how the column stacks.';
+  }
+  if (key === 'sacrum' || d.type === 'sacrum') {
+    return 'The sacrum connects the spine to the pelvis. Sciatic roots lie anterior to the piriformis region (not fully modeled) before joining the long sciatic trunk.';
+  }
+  return (typeMap[key] || d.type) + ' — use legend topics or a clinician visit for your personal plan.';
+}
+
+function showFocusPanel(key) {
+  const ex = FOCUS_EXPLAIN[key];
+  const panel = document.getElementById('focus-explain');
+  const leg = document.querySelectorAll('.legend-item');
+  leg.forEach(el => {
+    const m = el.getAttribute('data-focus');
+    el.classList.toggle('faded', m && m !== key);
+  });
+  if (!ex) { panel.style.display = 'none'; return; }
+  document.getElementById('focus-title').textContent = ex.title;
+  document.getElementById('focus-text').textContent = ex.text;
+  panel.style.display = 'block';
+}
+
+function setSelection(d) {
+  const detailBlock = document.getElementById('detail-block');
+  const detailText  = document.getElementById('detail-text');
+  const sel = document.getElementById('selection-display');
+  const selLab = document.getElementById('selection-label');
+  if (!d) {
+    detailBlock.style.display = 'none';
+    sel.style.display = 'none';
+    return;
+  }
+  sel.style.display = 'inline-block';
+  selLab.textContent = d.label;
+  detailText.textContent = getDetailText(d);
+  detailBlock.style.display = 'block';
+  if (d.focus) { showFocusPanel(d.focus); }
+}
+
+function pickRay(clientX, clientY) {
+  const w = container.clientWidth, h = container.clientHeight;
+  mouse.x = (clientX / w) * 2 - 1;
+  mouse.y = -(clientY / h) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  return raycaster.intersectObjects(clickables);
+}
+
+window.addEventListener('mousemove', e => {
+  if (e.target !== renderer.domElement) {
+    tooltip.style.display = 'none';
+    return;
+  }
+  const hits = pickRay(e.clientX, e.clientY);
+  if (hits.length > 0) {
+    const d = hits[0].object.userData;
+    tooltip.style.display = 'block';
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top  = (e.clientY - 10) + 'px';
+    tooltip.innerHTML = '<strong>' + d.label + '</strong><br><span style="color:#aaa;font-size:11px">'
+      + (typeMap[d.type] || d.type) + '</span><br><span style="color:#666;font-size:10px">Click to lock note →</span>';
+  } else {
+    tooltip.style.display = 'none';
+  }
+});
+
+// Click vs drag: small movement = selection
+let dragDown = 0, dragX = 0, dragY = 0, didDrag = false;
+window.addEventListener('mousemove', e => {
+  if (dragDown && (Math.abs(e.clientX - dragX) > 6 || Math.abs(e.clientY - dragY) > 6)) didDrag = true;
+});
+
+// ─── Orbit (LMB) + pan (RMB) ─────────────────────────────────────────────────
+let isDragging = false, isPanning = false, lastX = 0, lastY = 0;
+let rotX = 0, rotY = 0;
+let zoom = 38;
+
+renderer.domElement.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+
+const optAutospin = document.getElementById('opt-autospin');
+const optNerve   = document.getElementById('opt-nerve');
+const optPelvis  = document.getElementById('opt-pelvis');
+
+optNerve.addEventListener('change', () => {
+  const v = optNerve.checked;
+  nerveMeshes.forEach(m => { m.visible = v; });
+});
+optPelvis.addEventListener('change', () => {
+  const v = optPelvis.checked;
+  pelvisParts.forEach(m => { m.visible = v; });
+});
+
+function applyView(front) {
+  if (front === 'front')  { rotX = 0;  rotY = 0; }
+  if (front === 'side')   { rotX = 0;  rotY = 90; }
+  if (front === '34')     { rotX = -18; rotY = 42; }
+}
+
+document.getElementById('btn-view-front').addEventListener('click', () => applyView('front'));
+document.getElementById('btn-view-side').addEventListener('click', () => applyView('side'));
+document.getElementById('btn-view-34').addEventListener('click', () => applyView('34'));
+document.getElementById('btn-reset').addEventListener('click', () => {
+  rotX = 0; rotY = 0; zoom = 38; panX = 0; panY = 0; setSelection(null);
+  document.querySelectorAll('.legend-item').forEach(el => el.classList.remove('faded'));
+  document.getElementById('focus-explain').style.display = 'none';
+});
+
+document.querySelectorAll('.legend-item[data-focus]').forEach(el => {
+  el.addEventListener('click', () => {
+    const key = el.getAttribute('data-focus');
+    showFocusPanel(key);
+  });
+});
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].indexOf(tag) >= 0) return;
+  if (e.key === 'r' || e.key === 'R') {
+    document.getElementById('btn-reset').click();
+  }
+  if (e.code === 'Space' && (e.target === document.body || e.target === renderer.domElement)) {
+    e.preventDefault();
+    optAutospin.checked = !optAutospin.checked;
+  }
+});
+
+renderer.domElement.addEventListener('mousedown', e => {
+  lastX = e.clientX; lastY = e.clientY;
+  if (e.button === 0) {
+    isDragging = true;
+    dragDown = 1;
+    dragX = e.clientX; dragY = e.clientY; didDrag = false;
+  } else if (e.button === 2) {
+    isPanning = true;
+    e.preventDefault();
+    renderer.domElement.style.cursor = 'move';
+  }
+});
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) {
+    isDragging = false;
+    if (dragDown) {
+      if (!didDrag) {
+        const h = pickRay(e.clientX, e.clientY);
+        if (h.length) setSelection(h[0].object.userData);
+      }
+      dragDown = 0;
+    }
+  }
+  if (e.button === 2) {
+    isPanning = false;
+    renderer.domElement.style.cursor = '';
+  }
+});
+window.addEventListener('mouseleave', () => {
+  isDragging = isPanning = false;
+  dragDown = 0;
+  renderer.domElement.style.cursor = '';
+});
+window.addEventListener('mousemove', e => {
+  if (isPanning) {
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    const k = 0.018 * (zoom / 38);
+    panX += dx * k;
+    panY -= dy * k;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    return;
+  }
+  if (!isDragging) return;
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  rotY += dx * 0.4;
+  rotX += dy * 0.4;
+  rotX = Math.max(-80, Math.min(80, rotX));
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+renderer.domElement.addEventListener('wheel', e => {
+  zoom += e.deltaY * 0.04;
+  zoom = Math.max(12, Math.min(70, zoom));
+});
+
+// Touch: rotate, or short tap to select
+let touchStartX = 0, touchStartY = 0;
+renderer.domElement.addEventListener('touchstart', e => {
+  isDragging = true;
+  lastX = e.touches[0].clientX;
+  lastY = e.touches[0].clientY;
+  touchStartX = lastX;
+  touchStartY = lastY;
+}, { passive: true });
+renderer.domElement.addEventListener('touchend', e => {
+  isDragging = false;
+  const t = e.changedTouches[0];
+  if (t && Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) < 14) {
+    const h = pickRay(t.clientX, t.clientY);
+    if (h.length) setSelection(h[0].object.userData);
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchmove', e => {
+  if (!isDragging) return;
+  const dx = e.touches[0].clientX - lastX;
+  const dy = e.touches[0].clientY - lastY;
+  rotY += dx * 0.4;
+  rotX += dy * 0.4;
+  rotX = Math.max(-80, Math.min(80, rotX));
+  lastX = e.touches[0].clientX;
+  lastY = e.touches[0].clientY;
+}, { passive: true });
+
+// ─── Pulsing animation on injured discs ──────────────────────────────────────
+let clock = 0;
+
+// ─── Render loop ─────────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  clock += 0.02;
+
+  if (!isDragging && !isPanning && optAutospin.checked) rotY += 0.08;
+
+  viewRoot.position.set(panX, MODEL_Y_LIFT + panY, 0);
+  spineGroup.rotation.y = (rotY * Math.PI) / 180;
+  spineGroup.rotation.x = (rotX * Math.PI) / 180;
+  camera.position.z = zoom;
+
+  // Pulse point light near L3–L4 (match lifted / panned model in world space)
+  if (l3 && l4) {
+    const pulseY = (l3.y + l4.y) / 2;
+    pointLight.position.set(
+      4 * Math.sin(clock) + panX,
+      pulseY + MODEL_Y_LIFT + panY,
+      5 * Math.cos(clock)
+    );
+    pointLight.intensity = 0.6 + 0.4 * Math.sin(clock * 2);
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ─── Resize ───────────────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+  const w = container.clientWidth, h = container.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+</script>
+</body>
+</html>
